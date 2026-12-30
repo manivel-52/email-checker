@@ -1,0 +1,17 @@
+[Unit]
+Description=Gunicorn for Email Checker
+After=network.target postgresql.service redis-server.service
+
+[Service]
+User=ubuntu
+Group=www-data
+WorkingDirectory=/var/www/email-checker/backend
+EnvironmentFile=/var/www/email-checker/backend/.env
+ExecStart=/var/www/email-checker/backend/venv/bin/gunicorn \
+    --workers 3 \
+    --bind unix:/run/gunicorn.sock \
+    config.wsgi:application
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

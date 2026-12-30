@@ -1,15 +1,33 @@
 import dns.resolver
 
+MAX_CACHE_SIZE = 4096
+_DOMAIN_CACHE = {}
+
+
+def clear_cache():
+    _DOMAIN_CACHE.clear()
+
+
 def check(email):
-    domain = email.split("@")[1]
+    domain = email.split("@")[1].lower()
+    if domain in _DOMAIN_CACHE:
+        return _DOMAIN_CACHE[domain]
+
     try:
         records = dns.resolver.resolve(domain, "MX")
     except dns.resolver.NXDOMAIN:
-        return ("invalid", "Domain does not exist")
+        result = ("invalid", "Domain does not exist")
     except dns.resolver.NoAnswer:
-        return ("risky", "No MX record")
+        result = ("risky", "No MX record")
     except Exception:
         return ("risky", "Could not check domain")
-    if all(str(r.exchange) == "." for r in records):
-        return ("invalid", "Domain does not accept mail")
-    return None
+    else:
+        if all(str(r.exchange) == "." for r in records):
+            result = ("invalid", "Domain does not accept mail")
+        else:
+            result = None
+
+    if len(_DOMAIN_CACHE) >= MAX_CACHE_SIZE:
+        _DOMAIN_CACHE.clear()
+    _DOMAIN_CACHE[domain] = result
+    return result

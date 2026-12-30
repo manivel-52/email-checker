@@ -1,6 +1,6 @@
-from .checks import syntax, domain
+from .checks import syntax, domain, disposable, smtp, role
 
-CHECKS = [syntax, domain]
+CHECKS = [syntax, domain, disposable, smtp, role]
 
 def check_email(email):
     for step in CHECKS:

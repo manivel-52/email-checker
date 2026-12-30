@@ -1,0 +1,16 @@
+[Unit]
+Description=Celery worker for Email Checker
+After=network.target postgresql.service redis-server.service
+
+[Service]
+User=ubuntu
+Group=www-data
+WorkingDirectory=/var/www/email-checker/backend
+EnvironmentFile=/var/www/email-checker/backend/.env
+ExecStart=/var/www/email-checker/backend/venv/bin/celery \
+    -A config worker \
+    --loglevel=info
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
