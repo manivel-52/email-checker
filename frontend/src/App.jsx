@@ -121,7 +121,7 @@ export default function App() {
   async function handleLogin(data) {
     localStorage.setItem(TOKEN_KEY, data.token);
     setToken(data.token);
-    setUser({ username: data.username, company: data.company });
+    setUser({ username: data.username });
     setError("");
   }
 
@@ -240,7 +240,7 @@ export default function App() {
         <div>
           <h1>Email Checker</h1>
           <p>
-            Signed in as <strong>{user.username}</strong> ({user.company})
+            Signed in as <strong>{user.username}</strong>
           </p>
         </div>
         <button type="button" className="btn btn-secondary" onClick={handleLogout}>

@@ -12,24 +12,22 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
-from accounts.models import UserProfile
-
-from .models import Company, EmailList, EmailResult
+from .models import EmailList, EmailResult
 from .tasks import check_email_list
 
 User = get_user_model()
 
 
 class ListsModelsTest(TestCase):
-    def test_create_company_list_and_result_defaults(self):
-        company = Company.objects.create(name="Acme")
-        email_list = EmailList.objects.create(company=company, name="Leads")
+    def test_create_list_and_result_defaults(self):
+        user = User.objects.create_user(username="alice", password="secret")
+        email_list = EmailList.objects.create(created_by=user, name="Leads")
         result = EmailResult.objects.create(
             email_list=email_list, email="alice@example.com"
         )
 
-        self.assertEqual(str(company), "Acme")
         self.assertEqual(str(email_list), "Leads")
+        self.assertEqual(email_list.created_by, user)
         self.assertEqual(email_list.status, "pending")
         self.assertIsNotNone(email_list.created_at)
         self.assertEqual(result.status, "pending")
@@ -37,7 +35,6 @@ class ListsModelsTest(TestCase):
         self.assertEqual(str(result), "alice@example.com (pending)")
 
     def test_models_registered_in_admin(self):
-        self.assertIn(Company, admin.site._registry)
         self.assertIn(EmailList, admin.site._registry)
         self.assertIn(EmailResult, admin.site._registry)
 
@@ -45,9 +42,7 @@ class ListsModelsTest(TestCase):
 class EmailListAPITest(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.company = Company.objects.create(name="Acme")
         self.user = User.objects.create_user(username="alice", password="secret")
-        UserProfile.objects.create(user=self.user, company=self.company)
         self.token = Token.objects.create(user=self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
 
@@ -62,7 +57,7 @@ class EmailListAPITest(TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["company"], "Acme")
+        self.assertEqual(response.data["created_by"], "alice")
         self.assertEqual(response.data["name"], "Batch 1")
         self.assertEqual(response.data["status"], "pending")
         self.assertEqual(response.data["total"], 2)
@@ -116,7 +111,7 @@ class EmailListAPITest(TestCase):
 
         response = self.client.post("/api/lists/", {"file": uploaded}, format="multipart")
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["company"], "Acme")
+        self.assertEqual(response.data["created_by"], "alice")
         self.assertEqual(response.data["total"], 2)
         mock_delay.assert_called_once_with(response.data["id"])
 
@@ -138,8 +133,8 @@ class EmailListAPITest(TestCase):
         self.assertIn("5 MB", response.data["error"])
 
     def test_delete_old_lists_command(self):
-        old_list = EmailList.objects.create(company=self.company, name="Old", status="done")
-        recent_list = EmailList.objects.create(company=self.company, name="Recent", status="done")
+        old_list = EmailList.objects.create(created_by=self.user, name="Old", status="done")
+        recent_list = EmailList.objects.create(created_by=self.user, name="Recent", status="done")
         EmailResult.objects.create(email_list=old_list, email="old@example.com", status="valid")
         EmailResult.objects.create(email_list=recent_list, email="new@example.com", status="valid")
 
@@ -155,7 +150,7 @@ class EmailListAPITest(TestCase):
         self.assertTrue(EmailResult.objects.filter(email="new@example.com").exists())
 
     def test_paginated_results_and_status_filter(self):
-        email_list = EmailList.objects.create(company=self.company, name="Big", status="done")
+        email_list = EmailList.objects.create(created_by=self.user, name="Big", status="done")
         rows = [
             EmailResult(
                 email_list=email_list,
@@ -184,7 +179,7 @@ class EmailListAPITest(TestCase):
         self.assertEqual(bad_filter.status_code, 400)
 
     def test_download_csv_prevents_formula_injection(self):
-        email_list = EmailList.objects.create(company=self.company, name="Export", status="done")
+        email_list = EmailList.objects.create(created_by=self.user, name="Export", status="done")
         EmailResult.objects.create(
             email_list=email_list,
             email="=cmd|'/C calc'!A0",
@@ -220,8 +215,33 @@ class EmailListAPITest(TestCase):
         self.assertEqual(len(filtered_rows), 2)
         self.assertEqual(filtered_rows[1][0], "alice@example.com")
 
+    def test_download_csv_accepts_text_csv_header(self):
+        email_list = EmailList.objects.create(created_by=self.user, name="Accept", status="done")
+        EmailResult.objects.create(
+            email_list=email_list,
+            email="=bad@example.com",
+            status="invalid",
+            reason="Wrong format",
+        )
+
+        response = self.client.get(
+            f"/api/lists/{email_list.id}/download/",
+            HTTP_ACCEPT="text/csv",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv")
+        rows = list(csv.reader(io.StringIO(response.content.decode("utf-8"))))
+        self.assertEqual(rows, [["email", "status", "reason"], ["'=bad@example.com", "invalid", "Wrong format"]])
+
+        bad_filter = self.client.get(
+            f"/api/lists/{email_list.id}/download/?status=unknown",
+            HTTP_ACCEPT="text/csv",
+        )
+        self.assertEqual(bad_filter.status_code, 400)
+        self.assertIn("Invalid status filter", bad_filter.content.decode("utf-8"))
+
     def test_cors_header_for_vite_origin(self):
-        email_list = EmailList.objects.create(company=self.company, name="CORS", status="done")
+        email_list = EmailList.objects.create(created_by=self.user, name="CORS", status="done")
 
         response = self.client.get(
             f"/api/lists/{email_list.id}/progress/",
@@ -234,21 +254,16 @@ class EmailListAPITest(TestCase):
         )
 
 
-class CompanyIsolationTest(TestCase):
+class UserIsolationTest(TestCase):
     def setUp(self):
-        self.company_a = Company.objects.create(name="Alpha")
-        self.company_b = Company.objects.create(name="Beta")
+        self.user_a = User.objects.create_user(username="user_a", password="secret")
+        self.user_b = User.objects.create_user(username="user_b", password="secret")
 
-        user_a = User.objects.create_user(username="user_a", password="secret")
-        user_b = User.objects.create_user(username="user_b", password="secret")
-        UserProfile.objects.create(user=user_a, company=self.company_a)
-        UserProfile.objects.create(user=user_b, company=self.company_b)
+        self.token_a = Token.objects.create(user=self.user_a)
+        self.token_b = Token.objects.create(user=self.user_b)
 
-        self.token_a = Token.objects.create(user=user_a)
-        self.token_b = Token.objects.create(user=user_b)
-
-        self.list_a = EmailList.objects.create(company=self.company_a, name="Alpha List", status="done")
-        self.list_b = EmailList.objects.create(company=self.company_b, name="Beta List", status="done")
+        self.list_a = EmailList.objects.create(created_by=self.user_a, name="Alice List", status="done")
+        self.list_b = EmailList.objects.create(created_by=self.user_b, name="Bob List", status="done")
 
     def test_unauthenticated_requests_rejected(self):
         client = APIClient()
@@ -258,32 +273,18 @@ class CompanyIsolationTest(TestCase):
         self.assertEqual(client.get(f"/api/lists/{self.list_a.id}/results/").status_code, 401)
         self.assertEqual(client.get(f"/api/lists/{self.list_a.id}/download/").status_code, 401)
 
-    def test_user_sees_only_own_company_lists(self):
+    def test_user_sees_only_own_lists(self):
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION=f"Token {self.token_a.key}")
 
         response = client.get("/api/lists/")
         self.assertEqual(response.status_code, 200)
         names = [item["name"] for item in response.data]
-        self.assertEqual(names, ["Alpha List"])
+        self.assertEqual(names, ["Alice List"])
 
         self.assertEqual(client.get(f"/api/lists/{self.list_b.id}/progress/").status_code, 404)
         self.assertEqual(client.get(f"/api/lists/{self.list_b.id}/results/").status_code, 404)
         self.assertEqual(client.get(f"/api/lists/{self.list_b.id}/download/").status_code, 404)
-
-    @patch("lists.views.check_email_list.delay")
-    def test_submit_ignores_spoofed_company_name(self, mock_delay):
-        client = APIClient()
-        client.credentials(HTTP_AUTHORIZATION=f"Token {self.token_a.key}")
-
-        response = client.post(
-            "/api/lists/",
-            {"company": "Beta", "name": "Mine", "text": "alice@example.com"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["company"], "Alpha")
-        mock_delay.assert_called_once()
 
 
 class SwaggerDocsTest(TestCase):

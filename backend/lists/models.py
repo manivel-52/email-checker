@@ -1,14 +1,5 @@
+from django.conf import settings
 from django.db import models
-
-
-class Company(models.Model):
-    name = models.CharField(max_length=255)
-
-    class Meta:
-        verbose_name_plural = "companies"
-
-    def __str__(self):
-        return self.name
 
 
 class EmailList(models.Model):
@@ -18,8 +9,12 @@ class EmailList(models.Model):
         ("done", "Done"),
     ]
 
-    company = models.ForeignKey(
-        Company, on_delete=models.CASCADE, related_name="email_lists"
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="email_lists",
+        null=True,
+        blank=True,
     )
     name = models.CharField(max_length=255)
     status = models.CharField(

@@ -1,4 +1,5 @@
 import csv
+import json
 
 from django.db.models import Count
 from django.http import HttpResponse
@@ -7,6 +8,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serial
 from rest_framework import serializers, status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.renderers import BaseRenderer, JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -32,16 +34,6 @@ def safe_csv_cell(value):
     return text
 
 
-def _get_user_company(user):
-    profile = getattr(user, "profile", None)
-    if not profile:
-        return None, Response(
-            {"error": "User is not linked to a company."},
-            status=status.HTTP_403_FORBIDDEN,
-        )
-    return profile.company, None
-
-
 def _filter_results(email_list, status_param):
     queryset = email_list.results.order_by("id")
     if not status_param:
@@ -60,11 +52,9 @@ class EmailListCreateView(APIView):
 
     @extend_schema(responses={200: EmailListSerializer(many=True)})
     def get(self, request):
-        company, error = _get_user_company(request.user)
-        if error:
-            return error
-
-        email_lists = EmailList.objects.filter(company=company).order_by("-created_at")
+        email_lists = EmailList.objects.filter(created_by=request.user).order_by(
+            "-created_at"
+        )
         serializer = EmailListSerializer(email_lists, many=True)
         return Response(serializer.data)
 
@@ -76,10 +66,6 @@ class EmailListCreateView(APIView):
         responses={201: EmailListSerializer},
     )
     def post(self, request):
-        company, error = _get_user_company(request.user)
-        if error:
-            return error
-
         uploaded_file = request.FILES.get("file")
         raw_text = request.data.get("text", "")
 
@@ -118,7 +104,7 @@ class EmailListCreateView(APIView):
 
         list_name = (request.data.get("name") or "").strip() or "Untitled List"
         email_list = EmailList.objects.create(
-            company=company, name=list_name, status="pending"
+            created_by=request.user, name=list_name, status="pending"
         )
 
         EmailResult.objects.bulk_create(
@@ -150,11 +136,7 @@ class EmailListProgressView(APIView):
         }
     )
     def get(self, request, pk):
-        company, error = _get_user_company(request.user)
-        if error:
-            return error
-
-        email_list = get_object_or_404(EmailList, pk=pk, company=company)
+        email_list = get_object_or_404(EmailList, pk=pk, created_by=request.user)
         rows = email_list.results.values("status").annotate(count=Count("id"))
         counts = {row["status"]: row["count"] for row in rows}
 
@@ -192,11 +174,7 @@ class EmailListResultsView(APIView):
         responses={200: EmailResultSerializer(many=True)},
     )
     def get(self, request, pk):
-        company, error = _get_user_company(request.user)
-        if error:
-            return error
-
-        email_list = get_object_or_404(EmailList, pk=pk, company=company)
+        email_list = get_object_or_404(EmailList, pk=pk, created_by=request.user)
         queryset, filter_error = _filter_results(
             email_list, request.query_params.get("status")
         )
@@ -209,7 +187,21 @@ class EmailListResultsView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
 
+class CSVRenderer(BaseRenderer):
+    media_type = "text/csv"
+    format = "csv"
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        if data is None:
+            return b""
+        if isinstance(data, dict):
+            return json.dumps(data).encode(self.charset)
+        return data
+
+
 class EmailListDownloadView(APIView):
+    renderer_classes = [CSVRenderer, JSONRenderer]
+
     @extend_schema(
         parameters=[
             OpenApiParameter(
@@ -222,11 +214,7 @@ class EmailListDownloadView(APIView):
         responses={(200, "text/csv"): bytes},
     )
     def get(self, request, pk):
-        company, error = _get_user_company(request.user)
-        if error:
-            return error
-
-        email_list = get_object_or_404(EmailList, pk=pk, company=company)
+        email_list = get_object_or_404(EmailList, pk=pk, created_by=request.user)
         queryset, filter_error = _filter_results(
             email_list, request.query_params.get("status")
         )

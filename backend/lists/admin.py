@@ -1,18 +1,12 @@
 from django.contrib import admin
 
-from .models import Company, EmailList, EmailResult
-
-
-@admin.register(Company)
-class CompanyAdmin(admin.ModelAdmin):
-    list_display = ("id", "name")
-    search_fields = ("name",)
+from .models import EmailList, EmailResult
 
 
 @admin.register(EmailList)
 class EmailListAdmin(admin.ModelAdmin):
-    list_display = ("id", "name", "company", "status", "created_at")
-    list_filter = ("status", "company")
+    list_display = ("id", "name", "created_by", "status", "created_at")
+    list_filter = ("status", "created_by")
     search_fields = ("name",)
 
 

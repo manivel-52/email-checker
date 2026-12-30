@@ -27,7 +27,7 @@ export default function Login({ onLogin }) {
       <div className="card">
         <div className="header">
           <h1>Email Checker</h1>
-          <p>Sign in with your company account to check and view email lists.</p>
+          <p>Sign in with your account to check and view your email lists.</p>
         </div>
 
         <form onSubmit={handleSubmit}>

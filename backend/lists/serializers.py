@@ -4,12 +4,14 @@ from .models import EmailList, EmailResult
 
 
 class EmailListSerializer(serializers.ModelSerializer):
-    company = serializers.CharField(source="company.name", read_only=True)
+    created_by = serializers.CharField(
+        source="created_by.username", read_only=True, default=None
+    )
     total = serializers.SerializerMethodField()
 
     class Meta:
         model = EmailList
-        fields = ("id", "company", "name", "status", "total", "created_at")
+        fields = ("id", "created_by", "name", "status", "total", "created_at")
 
     def get_total(self, obj):
         return obj.results.count()

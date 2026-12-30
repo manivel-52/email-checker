@@ -7,10 +7,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
-def _get_profile(user):
-    return getattr(user, "profile", None)
-
-
 class LoginView(APIView):
     permission_classes = [AllowAny]
 
@@ -28,7 +24,6 @@ class LoginView(APIView):
                 fields={
                     "token": serializers.CharField(),
                     "username": serializers.CharField(),
-                    "company": serializers.CharField(),
                 },
             )
         },
@@ -50,19 +45,11 @@ class LoginView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        profile = _get_profile(user)
-        if not profile:
-            return Response(
-                {"error": "User is not linked to a company."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
         token, _ = Token.objects.get_or_create(user=user)
         return Response(
             {
                 "token": token.key,
                 "username": user.username,
-                "company": profile.company.name,
             }
         )
 
@@ -81,21 +68,9 @@ class MeView(APIView):
                 name="MeResponse",
                 fields={
                     "username": serializers.CharField(),
-                    "company": serializers.CharField(),
                 },
             )
         }
     )
     def get(self, request):
-        profile = _get_profile(request.user)
-        if not profile:
-            return Response(
-                {"error": "User is not linked to a company."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return Response(
-            {
-                "username": request.user.username,
-                "company": profile.company.name,
-            }
-        )
+        return Response({"username": request.user.username})
