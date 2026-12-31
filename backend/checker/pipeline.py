@@ -7,4 +7,6 @@ def check_email(email):
         result = step.check(email)
         if result:
             return result
+    if smtp._is_enabled():
+        return ("valid", "Format, domain and mailbox accepted")
     return ("valid", "Format and domain OK")

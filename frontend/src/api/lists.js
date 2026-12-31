@@ -59,7 +59,15 @@ export async function getResults(token, listId, { status = "", page = 1 } = {}) 
   return response.json();
 }
 
-export async function downloadCsv(token, listId, status = "") {
+function slugify(value) {
+  return String(value || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export async function downloadCsv(token, listId, status = "", listName = "") {
   const params = status ? `?status=${encodeURIComponent(status)}` : "";
   const response = await fetch(`${API_BASE}/lists/${listId}/download/${params}`, {
     headers: authHeaders(token),
@@ -68,11 +76,14 @@ export async function downloadCsv(token, listId, status = "") {
     throw new Error("Failed to download CSV.");
   }
 
+  const baseName = slugify(listName) || `list-${listId}`;
+  const filename = status ? `${baseName}-${status}.csv` : `${baseName}.csv`;
+
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `list-${listId}.csv`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();

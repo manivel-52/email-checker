@@ -115,6 +115,45 @@ class EmailListAPITest(TestCase):
         self.assertEqual(response.data["total"], 2)
         mock_delay.assert_called_once_with(response.data["id"])
 
+    @patch("lists.views.check_email_list.delay")
+    def test_submit_txt(self, mock_delay):
+        txt_content = b"Alice@Example.com, bob@example.com\nalice@example.com\n"
+        uploaded = SimpleUploadedFile("emails.txt", txt_content, content_type="text/plain")
+
+        response = self.client.post("/api/lists/", {"file": uploaded}, format="multipart")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["total"], 2)
+        mock_delay.assert_called_once_with(response.data["id"])
+
+    @patch("lists.views.check_email_list.delay")
+    def test_submit_xlsx(self, mock_delay):
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Name", "Email"])
+        ws.append(["Alice", "Alice@Example.com"])
+        ws2 = wb.create_sheet("More")
+        ws2.append(["bob@example.com"])
+        buf = io.BytesIO()
+        wb.save(buf)
+
+        uploaded = SimpleUploadedFile(
+            "emails.xlsx",
+            buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response = self.client.post("/api/lists/", {"file": uploaded}, format="multipart")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["total"], 2)
+        mock_delay.assert_called_once_with(response.data["id"])
+
+    def test_submit_unsupported_file_type_rejected(self):
+        uploaded = SimpleUploadedFile("emails.pdf", b"%PDF-1.4", content_type="application/pdf")
+        response = self.client.post("/api/lists/", {"file": uploaded}, format="multipart")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Unsupported file type", response.data["error"])
+
     def test_submit_empty_rejected(self):
         response = self.client.post("/api/lists/", {}, format="json")
         self.assertEqual(response.status_code, 400)

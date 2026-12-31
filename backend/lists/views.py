@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import EmailList, EmailResult
-from .parsers import parse_csv, parse_text
+from .parsers import parse_text, parse_uploaded_file
 from .serializers import (
     EmailListCreateRequestSerializer,
     EmailListSerializer,
@@ -72,14 +72,24 @@ class EmailListCreateView(APIView):
         if uploaded_file:
             if uploaded_file.size > MAX_FILE_SIZE_BYTES:
                 return Response(
-                    {"error": "CSV file must be 5 MB or smaller."},
+                    {"error": "File must be 5 MB or smaller."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             try:
-                emails = parse_csv(uploaded_file)
+                emails = parse_uploaded_file(uploaded_file)
+            except ValueError as exc:
+                return Response(
+                    {"error": str(exc)},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             except UnicodeDecodeError:
                 return Response(
-                    {"error": "CSV file must be UTF-8 encoded."},
+                    {"error": "File must be UTF-8 encoded."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            except Exception:
+                return Response(
+                    {"error": "Could not read the uploaded file."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         elif raw_text:

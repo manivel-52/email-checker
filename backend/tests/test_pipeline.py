@@ -51,3 +51,24 @@ def test_disposable_runs_before_role():
     with patch("checker.checks.domain.dns.resolver.resolve") as mock_resolve:
         mock_resolve.return_value = [SimpleNamespace(exchange="mail.mailinator.com.")]
         assert check_email("info@mailinator.com") == ("risky", "Disposable email domain")
+
+
+def test_returns_mailbox_accepted_when_smtp_enabled(monkeypatch):
+    monkeypatch.setenv("SMTP_CHECK_ENABLED", "true")
+    monkeypatch.setenv("SMTP_DOMAIN_DELAY", "0")
+
+    from unittest.mock import MagicMock
+
+    server = MagicMock()
+    server.rcpt.side_effect = [(250, b"OK"), (550, b"No such user")]
+
+    with patch("checker.checks.domain.dns.resolver.resolve") as mock_domain_resolve:
+        mock_domain_resolve.return_value = [SimpleNamespace(exchange="mail.example.com.", preference=10)]
+        with patch("checker.checks.smtp.dns.resolver.resolve") as mock_smtp_resolve:
+            mock_smtp_resolve.return_value = [SimpleNamespace(exchange="mail.example.com.", preference=10)]
+            with patch("checker.checks.smtp.smtplib.SMTP", return_value=server):
+                assert check_email("user@example.com") == (
+                    "valid",
+                    "Format, domain and mailbox accepted",
+                )
+    server.data.assert_not_called()

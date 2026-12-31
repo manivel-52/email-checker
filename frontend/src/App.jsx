@@ -20,6 +20,19 @@ const STATUS_OPTIONS = [
   { value: "pending", label: "Pending" },
 ];
 
+function formatDateTime(isoString) {
+  if (!isoString) return "";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || "");
   const [user, setUser] = useState(null);
@@ -171,8 +184,9 @@ export default function App() {
   }
 
   async function handleDownload() {
+    const selectedList = lists.find((item) => item.id === listId);
     try {
-      await downloadCsv(token, listId, statusFilter);
+      await downloadCsv(token, listId, statusFilter, selectedList?.name || "");
     } catch (err) {
       setError(err.message);
     }
@@ -212,6 +226,21 @@ export default function App() {
     }
   }
 
+  function handleNewCheck() {
+    setListId(null);
+    setProgress(null);
+    setResults([]);
+    setCount(0);
+    setPage(1);
+    setHasNext(false);
+    setHasPrev(false);
+    setStatusFilter("");
+    setError("");
+    setName("");
+    setText("");
+    clearFile();
+  }
+
   function handleFilterChange(event) {
     setStatusFilter(event.target.value);
     setPage(1);
@@ -229,13 +258,20 @@ export default function App() {
     return <Login onLogin={handleLogin} />;
   }
 
+  const selectedStatusLabel = STATUS_OPTIONS.find(
+    (opt) => opt.value === statusFilter
+  )?.label;
+  const downloadLabel = statusFilter
+    ? `Download ${selectedStatusLabel} CSV`
+    : "Download CSV";
+
   const percent =
     progress && progress.total > 0
       ? Math.round((progress.checked / progress.total) * 100)
       : 0;
 
   return (
-    <div className="container">
+    <div className="container app-container">
       <header className="header header-bar">
         <div>
           <h1>Email Checker</h1>
@@ -248,174 +284,193 @@ export default function App() {
         </button>
       </header>
 
-      {lists.length > 0 && (
-        <section className="card">
-          <div className="section-head">
-            <h2>Your lists</h2>
-          </div>
-          <div className="list-chips">
-            {lists.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`chip ${listId === item.id ? "chip-active" : ""}`}
-                onClick={() => selectList(item.id)}
-              >
-                {item.name} ({item.total})
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="card">
-        <form onSubmit={handleSubmit}>
-          <label className="field">
-            <span>List name (optional)</span>
-            <input
-              type="text"
-              placeholder="Leads Batch 1"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-
-          <label className="field">
-            <span>Paste emails (one per line, or comma/space separated)</span>
-            <textarea
-              rows={6}
-              placeholder={"alice@example.com\ninfo@example.com"}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              disabled={Boolean(file)}
-            />
-          </label>
-
-          <div className="file-row">
-            <label className="field">
-              <span>Or upload a CSV file</span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                onChange={handleFileChange}
-              />
-            </label>
-            {file && (
-              <button type="button" className="btn btn-secondary" onClick={clearFile}>
-                Clear file
-              </button>
-            )}
-          </div>
-
-          {error && <p className="error">{error}</p>}
-
-          <button type="submit" className="btn btn-primary" disabled={submitting}>
-            {submitting ? "Submitting..." : "Check Emails"}
+      <div className="layout">
+        <aside className="sidebar card">
+          <button
+            type="button"
+            className="btn btn-primary sidebar-new-btn"
+            onClick={handleNewCheck}
+          >
+            New check
           </button>
-        </form>
-      </section>
 
-      {progress && (
-        <section className="card">
-          <div className="section-head">
-            <h2>
-              Progress — <span className="status-text">{progress.status}</span>
-            </h2>
-            <span className="muted">
-              {progress.checked} / {progress.total} ({percent}%)
-            </span>
-          </div>
+          <h2 className="sidebar-title">Your lists</h2>
 
-          <div className="progress-track">
-            <div className="progress-fill" style={{ width: `${percent}%` }} />
-          </div>
-
-          <div className="stats">
-            <span className="badge badge-valid">Valid: {progress.valid}</span>
-            <span className="badge badge-invalid">Invalid: {progress.invalid}</span>
-            <span className="badge badge-risky">Risky: {progress.risky}</span>
-            <span className="badge badge-pending">Pending: {progress.pending}</span>
-          </div>
-        </section>
-      )}
-
-      {listId && (
-        <section className="card">
-          <div className="section-head">
-            <h2>Results ({count})</h2>
-            <div className="controls">
-              <select value={statusFilter} onChange={handleFilterChange}>
-                {STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleDownload}
-              >
-                Download CSV
-              </button>
+          {lists.length === 0 ? (
+            <p className="muted sidebar-empty">No lists yet.</p>
+          ) : (
+            <div className="sidebar-list">
+              {lists.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`sidebar-item ${
+                    listId === item.id ? "sidebar-item-active" : ""
+                  }`}
+                  onClick={() => selectList(item.id)}
+                >
+                  <span className="sidebar-item-name">{item.name}</span>
+                  <span className="sidebar-item-meta">
+                    {item.total} emails
+                    {item.created_at ? ` · ${formatDateTime(item.created_at)}` : ""}
+                  </span>
+                </button>
+              ))}
             </div>
-          </div>
+          )}
+        </aside>
 
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Email</th>
-                  <th>Status</th>
-                  <th>Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} className="empty">
-                      No results for this filter.
-                    </td>
-                  </tr>
-                ) : (
-                  results.map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.email}</td>
-                      <td>
-                        <span className={`badge badge-${item.status}`}>
-                          {item.status}
-                        </span>
-                      </td>
-                      <td>{item.reason || "—"}</td>
-                    </tr>
-                  ))
+        <main className="main-content">
+          <section className="card">
+            <form onSubmit={handleSubmit}>
+              <label className="field">
+                <span>List name (optional)</span>
+                <input
+                  type="text"
+                  placeholder="Leads Batch 1"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+
+              <label className="field">
+                <span>Paste emails (one per line, or comma/space separated)</span>
+                <textarea
+                  rows={6}
+                  placeholder={"alice@example.com\ninfo@example.com"}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  disabled={Boolean(file)}
+                />
+              </label>
+
+              <div className="file-row">
+                <label className="field">
+                  <span>Or upload a CSV, XLSX, or TXT file</span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".csv,.xlsx,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    onChange={handleFileChange}
+                  />
+                </label>
+                {file && (
+                  <button type="button" className="btn btn-secondary" onClick={clearFile}>
+                    Clear file
+                  </button>
                 )}
-              </tbody>
-            </table>
-          </div>
+              </div>
 
-          <div className="pagination">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={!hasPrev}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Previous
-            </button>
-            <span className="muted">Page {page}</span>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={!hasNext}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </button>
-          </div>
-        </section>
-      )}
+              {error && <p className="error">{error}</p>}
+
+              <button type="submit" className="btn btn-primary" disabled={submitting}>
+                {submitting ? "Submitting..." : "Check Emails"}
+              </button>
+            </form>
+          </section>
+
+          {progress && (
+            <section className="card">
+              <div className="section-head">
+                <h2>
+                  Progress — <span className="status-text">{progress.status}</span>
+                </h2>
+                <span className="muted">
+                  {progress.checked} / {progress.total} ({percent}%)
+                </span>
+              </div>
+
+              <div className="progress-track">
+                <div className="progress-fill" style={{ width: `${percent}%` }} />
+              </div>
+
+              <div className="stats">
+                <span className="badge badge-valid">Valid: {progress.valid}</span>
+                <span className="badge badge-invalid">Invalid: {progress.invalid}</span>
+                <span className="badge badge-risky">Risky: {progress.risky}</span>
+                <span className="badge badge-pending">Pending: {progress.pending}</span>
+              </div>
+            </section>
+          )}
+
+          {listId && (
+            <section className="card">
+              <div className="section-head">
+                <h2>Results ({count})</h2>
+                <div className="controls">
+                  <select value={statusFilter} onChange={handleFilterChange}>
+                    {STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleDownload}
+                  >
+                    {downloadLabel}
+                  </button>
+                </div>
+              </div>
+
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Email</th>
+                      <th>Status</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {results.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="empty">
+                          No results for this filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      results.map((item) => (
+                        <tr key={item.id}>
+                          <td>{item.email}</td>
+                          <td>
+                            <span className={`badge badge-${item.status}`}>
+                              {item.status}
+                            </span>
+                          </td>
+                          <td>{item.reason || "—"}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pagination">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={!hasPrev}
+                  onClick={() => setPage((p) => p - 1)}
+                >
+                  Previous
+                </button>
+                <span className="muted">Page {page}</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={!hasNext}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
